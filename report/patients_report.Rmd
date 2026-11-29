@@ -34,6 +34,10 @@ params:
   # matrices: sheet prefix = matrix prefix. The sheet calls the controls
   # control_060_REL where the matrices have BMn_060_REL.
   nb_id_prefix_alias: !r c(control = "BMn")
+  # SK-N-SH panel of the ATRX-interactor plots: the DESeq2 fit on the three
+  # transduced lines only (DESeq2.sample_sets in config_epicode.yaml); its
+  # contrasts are named <contrast>_<noe6_set>.
+  noe6_set: "transduced"
   # Interactor list; "" = analysis/atrx_interactors/atrx_interactors.tsv in
   # this repository.
   atrx_interactors: ""
@@ -186,7 +190,7 @@ NB_TIMEPOINT <- c(DX = "dx", TRE = "TRE", REL = "rel")  # third field of omics_i
 NB_TUMOUR <- c("ATRXdel", "MYCNamp", "ATRXwtMYCNwt")
 NB_GROUPS <- NB_TUMOUR
 # EDIT: the five sample sets, each one differential-expression analysis and
-# one box per group in the ATRX-interactor plots (label = the box's name).
+# one panel in the ATRX-interactor plots (label = the panel's name).
 # categories = NULL takes every tumour category.
 NB_SETS <- list(
   all_combined = list(title = "All tumour samples",           label = "All tumour",
@@ -369,8 +373,8 @@ The tumour samples are grouped into five sets, each a subset of the categories
 above. The sets overlap: "All tumour" holds every tumour sample, "DTC all"
 every bone-marrow sample. Each set is one
 [differential-expression](#differential-expression-atrxdel-mycnamp-and-atrxwtmycnwt)
-analysis, in which the three groups are compared pairwise, and one box per
-group in the [ATRX-interactor](#atrx-interactors) plots.
+analysis, in which the three groups are compared pairwise, and one panel
+in the [ATRX-interactor](#atrx-interactors) plots.
 
 ```{r cohort-analyses, results = "asis"}
 if (!is.null(nb_de_samples)) {
@@ -384,7 +388,7 @@ if (!is.null(nb_de_samples)) {
       sprintf("%d (%d)", as.integer(table(g)), as.integer(np)))
   }, character(length(NB_GROUPS) + 1)))
   colnames(tab) <- c("Categories", NB_GROUPS)
-  rownames(tab) <- sprintf("%s (box: %s)", vapply(NB_SETS, `[[`, "", "title"),
+  rownames(tab) <- sprintf("%s (panel: %s)", vapply(NB_SETS, `[[`, "", "title"),
                            vapply(NB_SETS, `[[`, "", "label"))
   cat("\n\n")
   export_as(table = "samples_per_set")
@@ -528,299 +532,12 @@ if (!is.null(nb_de_samples)) {
 }
 ```
 
----
-
-# ATRX interactors
-
-A proteomics co-immunoprecipitation experiment and an analysis 
-by Celine Prakash identified proteins interacting with `ATRX_FL` or `ATRX_IFF`. 
-To identify direct interactors (as opposed to indirect binding through complexes),  
-Magdalena Rados tested the interactions of the top hits with ATRX FL/IFF in-silico
-using AlphaFold2. The interactors are listed per construct: `ATRX_FL` only,
-`ATRX_IFF` only, or shared by both
-(`analysis/atrx_interactors/atrx_interactors.tsv`).
-Here, we investigate the expression of the genes encoding these interactors, first in our
-SK-N-SH lines, then in the [patient cohort](#patient-cohort), grouped by ATRX and MYCN status
-and by the five [sample sets](#sample-sets) of the differential expression.
-
-Each row is one gene: the four E6-derived SK-N-SH conditions on the left
-(log2 normalised counts + 1), the patient groups on the right (log2 of the
-layout-corrected values + 1). Each group has one box per sample set (All
-tumour, Tum dx, DTC all, DTC dx, DTC rel) and the control one box; the sets
-overlap, so a patient appears in several boxes. Within a box, a patient's
-samples are averaged into one point (e.g. the Tum dx and DTC samples of one
-patient in "All tumour"); the count under each box is in patients.
-
-
-```{r atrx-data, results = "asis"}
-# ── Inputs ───────────────────────────────────────────────────────────────────
-# The interactor list lives in this repository; resolve it from the Rmd's own
-# path, since the Snakemake rule knits from a temporary directory.
-atrx_tsv <- if (nzchar(params$atrx_interactors)) params$atrx_interactors else
-  file.path(dirname(knitr::current_input(dir = TRUE)), "..", "analysis",
-            "atrx_interactors", "atrx_interactors.tsv")
-ai <- if (file.exists(atrx_tsv)) read.delim(atrx_tsv, colClasses = "character") else NULL
-if (is.null(ai)) cat("\n> **Not available.** `", atrx_tsv, "` was not found.\n\n", sep = "")
-
-# SK-N-SH: the normalised counts of the cell-line report's "Genes of interest",
-# from the fit on the 12 E6-derived samples (DESeq2.sample_sets E6only), so
-# TP53 is neither plotted nor part of the normalisation.
-nc <- grab("deseq2", "ATRX_IFF_vs_ATRX_FL_E6only", "normalized_counts.csv")
-if (is.null(nc)) missing_note("deseq2", "ATRX_IFF_vs_ATRX_FL_E6only", "normalized_counts.csv")
-
-# Patients: the samples selected in "Patient cohort" (box_samples), on the
-# layout-corrected matrix.
-pat <- cell <- NULL
-if (!is.null(nb_expr) && !is.null(box_samples) && !is.null(ai)) {
-  # One row per sample and box: the tumour samples once per set they belong
-  # to, the control in its own box.
-  in_box <- function(d, label) { d$box <- rep(label, nrow(d)); d }
-  tum <- box_samples[box_samples$status %in% NB_TUMOUR, ]
-  keep <- do.call(rbind, c(
-    lapply(NB_SETS, function(set) in_box(nb_set_samples(tum, set), set$label)),
-    list(in_box(box_samples[box_samples$status %in% "control", ], "control"))))
-  rownames(keep) <- NULL
-  NB_BOX <- c(vapply(NB_SETS, `[[`, "", "label"), "control")
-
-  # Interactor rows: Ensembl ID first, then the symbol, then previous symbols.
-  ens <- sub("\\.[0-9]+$", "", nb_expr$GeneID)
-  rows <- vapply(seq_len(nrow(ai)), function(i) {
-    prev <- trimws(strsplit(ai$previous_symbols[i], ";")[[1]])
-    hit <- c(which(ens == ai$ensembl_gene_id[i]),
-             which(nb_expr$gene_name == ai$gene[i]),
-             which(nb_expr$gene_name %in% prev[nzchar(prev)]))
-    if (length(hit)) hit[1] else NA_integer_
-  }, integer(1))
-  vals <- as.matrix(nb_expr[rows[!is.na(rows)], box_samples$omics_id, drop = FALSE])
-  n_neg <- sum(vals < 0, na.rm = TRUE)
-  if (n_neg) cat(sprintf(paste(
-    "\nNegative values after the layout correction, set to 0 before",
-    "log2(value + 1): %d.\n\n"), n_neg))
-  pat <- data.frame(gene = rep(ai$gene[!is.na(rows)], times = ncol(vals)),
-                    omics_id = rep(box_samples$omics_id, each = nrow(vals)),
-                    value = log2(pmax(as.vector(vals), 0) + 1)) %>%
-    inner_join(keep[, c("omics_id", "status", "box", "patient")], by = "omics_id",
-               relationship = "many-to-many") %>%
-    group_by(gene, status, box, patient) %>%
-    summarise(value = mean(value), .groups = "drop") %>%
-    mutate(key = factor(paste(status, box, sep = "|"),
-                        levels = paste(rep(NB_STATUS, each = length(NB_BOX)),
-                                       NB_BOX, sep = "|")),
-           status = factor(status, NB_STATUS))
-}
-
-# SK-N-SH, log2(normalised counts + 1); the epicode GTF names genes by symbol.
-if (!is.null(nc) && !is.null(meta) && !is.null(ai)) {
-  ids <- tolower(nc$gene_id)
-  crow <- vapply(seq_len(nrow(ai)), function(i) {
-    cand <- tolower(c(ai$gene[i], trimws(strsplit(ai$previous_symbols[i], ";")[[1]])))
-    hit <- match(cand[nzchar(cand)], ids)
-    if (any(!is.na(hit))) hit[!is.na(hit)][1] else NA_integer_
-  }, integer(1))
-  cell <- nc[crow[!is.na(crow)], , drop = FALSE] %>%
-    mutate(gene = ai$gene[!is.na(crow)]) %>% select(-gene_id) %>%
-    pivot_longer(-gene, names_to = "sample", values_to = "value") %>%
-    inner_join(meta, by = "sample") %>%
-    mutate(value = log2(value + 1), condition = cond_factor(as.character(condition)))
-}
-
-# ── One row per gene ─────────────────────────────────────────────────────────
-# SK-N-SH on the left on its own y-axis, the patient groups on the right on
-# one shared y-axis: two plots joined side by side, since one facet grid cannot
-# give a single panel its own y-axis. Patient boxes are blue for tumour
-# samples and grey for the tumour-free control, so the condition colours
-# stay unique to SK-N-SH.
-ATRX_FILL  <- c(tumour = "#6D8AB6", control = "#D9D9D9")
-atrx_theme <- theme_bw(base_size = 10) +
-  theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank(),
-        axis.text.x  = element_text(angle = 45, hjust = 1, size = 8.5, colour = "grey20"),
-        axis.text.y  = element_text(size = 8),
-        axis.title.y = element_text(size = 8.5, colour = "grey30"),
-        strip.text   = element_text(size = 9, face = "bold"),
-        strip.background = element_rect(fill = "grey95", colour = "grey80"),
-        plot.title   = element_text(face = "bold", size = 11),
-        legend.position = "none", plot.margin = margin(4, 6, 2, 4))
-
-# Median line colour for a box fill: white where the fill is dark (relative
-# luminance < 0.179, where white contrasts more than black), else the outline
-# grey. A grey median vanishes on E6 and ATRX_FL.
-median_ink <- function(fill) {
-  v <- grDevices::col2rgb(fill) / 255
-  v <- ifelse(v <= 0.03928, v / 12.92, ((v + 0.055) / 1.055)^2.4)
-  ifelse(colSums(v * c(0.2126, 0.7152, 0.0722)) < 0.179, "white", "grey25")
-}
-
-# empty = TRUE draws the same panels without data, for a gene missing from one
-# dataset only, so every row keeps the same layout.
-atrx_boxes <- function(p, empty = FALSE) {
-  if (empty) return(p + geom_blank() + atrx_theme +
-                      theme(axis.text.y = element_blank(), axis.ticks.y = element_blank()))
-  p + geom_boxplot(outlier.shape = NA, width = 0.62, linewidth = 0.3, colour = "grey25") +
-    stat_summary(aes(colour = after_scale(median_ink(fill))), fun = median,
-                 fun.min = median, fun.max = median, geom = "errorbar",
-                 width = 0.62, linewidth = 0.45, show.legend = FALSE) +
-    geom_point(position = position_jitter(width = 0.13, height = 0, seed = 1),
-               shape = 21, fill = "white", colour = "grey15", size = 0.9, stroke = 0.3) +
-    atrx_theme
-}
-
-atrx_cell_plot <- function(d, title, empty = FALSE) {
-  atrx_boxes(ggplot(transform(d, panel = "SK-N-SH"),
-                    aes(condition, value, fill = condition)), empty) +
-    facet_grid(. ~ panel, scales = "free_x", space = "free_x") +
-    scale_fill_manual(values = PAL) +
-    labs(title = title, x = NULL, y = "log2(norm. counts + 1)")
-}
-
-atrx_patient_plot <- function(d, title = NULL, empty = FALSE) {
-  n <- table(droplevels(d$key))
-  lab <- sub("^.*\\|", "", names(n))
-  if (!empty) lab <- sprintf("%s (%d)", lab, n)
-  atrx_boxes(ggplot(d, aes(key, value,
-                           fill = ifelse(status == "control", "control", "tumour"))), empty) +
-    facet_grid(. ~ status, scales = "free_x", space = "free_x") +
-    scale_x_discrete(labels = setNames(lab, names(n))) +
-    scale_fill_manual(values = ATRX_FILL) +
-    labs(title = title, x = NULL, y = "log2(corrected value + 1)")
-}
-
-atrx_rows <- function(list_name) {
-  if (is.null(ai) || (is.null(cell) && is.null(pat))) return(invisible())
-  genes <- ai[ai$list == list_name, ]
-  absent <- setdiff(genes$gene, c(cell$gene, pat$gene))
-  if (length(absent)) cat("\nNot found in either dataset:",
-                          paste(absent, collapse = ", "), "\n\n")
-  # Layout templates for a gene missing from one dataset only.
-  cell_blank <- if (!is.null(cell)) transform(cell[cell$gene == cell$gene[1], ], value = 0)
-  pat_blank  <- if (!is.null(pat)) mutate(filter(pat, gene == gene[1]), value = 0)
-  for (i in which(!genes$gene %in% absent)) {
-    g  <- genes$gene[i]
-    dc <- cell[cell$gene == g, ]
-    dp <- pat[pat$gene == g, ]
-    title <- g
-    if (!is.null(cell) && !nrow(dc)) title <- paste0(title, "   ·   below the count filter in SK-N-SH")
-    if (!is.null(pat) && !nrow(dp))  title <- paste0(title, "   ·   not in the patient matrix")
-    left  <- if (!is.null(cell))
-      atrx_cell_plot(if (nrow(dc)) dc else cell_blank, title, empty = !nrow(dc))
-    right <- if (!is.null(pat))
-      atrx_patient_plot(if (nrow(dp)) dp else pat_blank,
-                        title = if (is.null(cell)) title, empty = !nrow(dp))
-    if (is.null(left) || is.null(right)) {
-      print(if (is.null(left)) right else left)
-      next
-    }
-    grid::grid.newpage()
-    grid::grid.draw(cbind(ggplotGrob(left), ggplotGrob(right), size = "max"))
-  }
-}
-```
-
-
-## ATRX_FL interactors
-
-```{r atrx-fl, fig.width = 9.5, fig.height = 2.7, fig.retina = 1, results = "asis"}
-# fig.retina = 1: one image per gene, so 2x images would add ~4 MB to the HTML.
-atrx_rows("FL")
-```
-
-## ATRX_IFF interactors
-
-```{r atrx-iff, fig.width = 9.5, fig.height = 2.7, fig.retina = 1, results = "asis"}
-atrx_rows("IFF")
-```
-
-## Shared interactors
-
-Interactors of both `ATRX_FL` and `ATRX_IFF`.
-
-```{r atrx-shared, fig.width = 9.5, fig.height = 2.7, fig.retina = 1, results = "asis"}
-atrx_rows("Shared")
-```
-
-
----
-
-# Differential expression: ATRXdel, MYCNamp and ATRXwtMYCNwt
-
-Genome-wide differential expression between the three tumour groups of the
-[patient cohort](#patient-cohort), tested pairwise: **ATRXdel vs MYCNamp**,
-**ATRXdel vs ATRXwtMYCNwt** and **MYCNamp vs ATRXwtMYCNwt**. Each comparison is
-run five times:
-- every tumour sample together;
-- primary tumours at diagnosis (Tum dx);
-- every bone-marrow sample pooled (DTC, all timepoints);
-- bone marrow at diagnosis (DTC dx);
-- bone marrow at relapse (DTC rel).
-
-The control bone marrow is left out: it is not the same cells, so it is not
-compared against. Groups,
-categories and excluded samples are the ones defined in the
-[patient cohort](#patient-cohort), with the samples per analysis in
-[Sample sets](#sample-sets); the interactor boxplots use the same five sets.
-
-**Data.** The normalised counts from the same reanalysis, *without* the
-library-layout correction (`full_omics_expression_data_normalized_counts.csv`).
-The interactor boxplots use the corrected matrix, but `removeBatchEffect` output is
-meant for plotting, not for testing: the fit would not know that degrees of
-freedom were spent on the layout, so p-values would come out too small
-([limma `removeBatchEffect` help page](https://rdrr.io/bioc/limma/man/removebatcheffect.html)).
-The library layout (`library_layout` in `metadata_table_wStage.xlsx`) is put in
-the model instead.
-
-**Model.** [limma](https://doi.org/10.1093/nar/gkv007) on log2(normalised
-counts + 1). It uses the "limma-trend" approach of
-[Law et al. 2014](https://doi.org/10.1186/gb-2014-15-2-r29) for log-counts:
-an empirical Bayes variance trend on mean expression, with robust hyperparameters.
-The design is `~ 0 + group + layout`, plus the sample category (Tum dx, Tum TRE,
-DTC dx, …) in the two pooled analyses. A covariate is dropped in an analysis
-where it has a single level. In the combined analysis, category is coded so
-that each tumour group's estimate is its average over the tumour categories
-(sum-to-zero coding). Where one patient contributes several samples (as in the
-pooled analyses), the patient is a blocking factor, with the within-patient
-correlation estimated by `duplicateCorrelation`
-([Smyth et al. 2005](https://doi.org/10.1093/bioinformatics/bti270)). Each
-analysis tests only genes with a value above 1 in at least as many samples as
-its smallest group. Significant genes: BH-adjusted p < `r params$padj` and
-|log2FC| ≥ `r params$lfc`, the thresholds used everywhere in this report.
-
-**Enrichment.** [fgsea](https://doi.org/10.1101/060012) on the genes ranked by
-the limma moderated t. The collections are MSigDB
-[Hallmark](https://doi.org/10.1016/j.cels.2015.12.004) and GO biological process
-(via `msigdbr`), and KEGG. Plots and tables follow the
-GSEA section of the cell-line report: significant pathways only (padj <
-`r params$padj`), the top 12 by |NES| on each side. The complete results,
-significant or not, are in the exported tables.
-
-**Pathways across groups.** Each analysis opens with one test per pathway
-instead of one per pair. Every pathway gets a score per sample from
-[GSVA](https://doi.org/10.1186/1471-2105-14-7) (Gaussian kernel, on the same
-log2 values). limma then fits the design above to the scores, and a moderated
-F-test ([Smyth 2004](https://doi.org/10.2202/1544-6115.1027)) asks whether the
-three tumour groups differ at all. Post-hoc pairwise differences show which
-groups drive it. Because this tests samples rather than genes, correlation
-between the genes of a set does not inflate it. fgsea's gene-permutation
-p-values below are inflated by that correlation, increasingly so for large sets
-([Wu & Smyth 2012](https://doi.org/10.1093/nar/gks461)). The F-test is
-therefore the better guide to how strongly a pathway separates the groups.
-
-**Direction.** In "A vs B", log2FC > 0 and NES > 0 mean higher in A.
-
-Every comparison is also exported: the volcano and enrichment plots as PDFs under
-`figures/patients/`, and the full limma and fgsea results plus the up/down gene lists as
-CSVs under `tables/patients/`. Both sit in one folder per analysis (`all_combined`,
-`tumour_dx`, `BM_pooled`, `BM_dx`, `BM_relapse`).
-
-**Checks.** The overview PCA of every tumour sample is in
-[Sample overview](#sample-overview). Each comparison opens with a QC line and
-two plots:
-- the number of samples and patients per group;
-- the histogram of raw p-values ([Robinson 2014](http://varianceexplained.org/statistics/interpreting-pvalue-histogram/)):
-  flat means no signal, a spike at 0 means signal, a pile-up near 1 means the
-  model fits poorly;
-- a PCA of the two groups' samples alone, on the layout-corrected file.
-
-
-```{r patient-de, results = "asis"}
+```{r patient-de-fit}
+# The differential-expression fits of "Differential expression" (section 3),
+# run here so the ATRX-interactor plots (section 2) can show their FDRs.
+# Messages are kept in nbde_notes and printed in section 3.
+nbde_notes <- character(0)
+nb_note <- function(...) nbde_notes <<- c(nbde_notes, paste(...))
 # ── Comparisons ──────────────────────────────────────────────────────────────
 # Groups, analyses (NB_SETS), samples (nb_de_samples) and the log2 matrices
 # (lx tested, lx_corr for the PCAs) are set up in "Patient cohort".
@@ -831,10 +548,10 @@ nbde <- NULL
 pkgs <- c("limma", "fgsea", "msigdbr", "GSVA")
 pkgs_ok <- vapply(pkgs, requireNamespace, logical(1), quietly = TRUE)
 if (!all(pkgs_ok)) {
-  cat("\n> **Not available.** R package(s)", paste(pkgs[!pkgs_ok], collapse = ", "),
+  nb_note("\n> **Not available.** R package(s)", paste(pkgs[!pkgs_ok], collapse = ", "),
       "missing; see `workflow/envs/report.yaml`.\n\n")
 } else if (is.null(lx)) {
-  cat("\n> **Not available.** `params$nb_counts` or `params$nb_metadata` was not",
+  nb_note("\n> **Not available.** `params$nb_counts` or `params$nb_metadata` was not",
       "found; this section is skipped.\n\n")
 } else {
   # ── Gene sets ──────────────────────────────────────────────────────────────
@@ -853,7 +570,7 @@ if (!all(pkgs_ok)) {
     `GO:BP` = msig("C5", "GO:BP"))
   # msigdbr lists a symbol once per Entrez ID, so some sets repeat a gene.
   NB_COLLECTIONS <- lapply(NB_COLLECTIONS, function(sets) lapply(sets, unique))
-  cat(sprintf("\nKEGG gene sets: %s.\n\n", if (file.exists(kegg_gmt))
+  nb_note(sprintf("\nKEGG gene sets: %s.\n\n", if (file.exists(kegg_gmt))
     "current KEGG (`resources/generated_gmts/kegg_current.gmt`)" else
     "MSigDB C2:CP:KEGG (the pipeline's current-KEGG GMT was not found)"))
 
@@ -991,6 +708,393 @@ if (!all(pkgs_ok)) {
       if (nrow(d)) nb_fit(d))
   })
 }
+```
+
+---
+
+# ATRX interactors
+
+A proteomics co-immunoprecipitation experiment and an analysis 
+by Celine Prakash identified proteins interacting with `ATRX_FL` or `ATRX_IFF`. 
+To identify direct interactors (as opposed to indirect binding through complexes),  
+Magdalena Rados tested the interactions of the top hits with ATRX FL/IFF in-silico
+using AlphaFold2. The interactors are listed per construct: `ATRX_FL` only,
+`ATRX_IFF` only, or shared by both
+(`analysis/atrx_interactors/atrx_interactors.tsv`).
+Here, we investigate the expression of the genes encoding these interactors, first in our
+SK-N-SH lines, then in the [patient cohort](#patient-cohort), grouped by ATRX and MYCN status
+and by the five [sample sets](#sample-sets) of the differential expression.
+
+Each row is one gene:
+
+- **Left, SK-N-SH:** the three transduced lines (`EmptyVector`, `ATRX_FL`,
+  `ATRX_IFF`), log2 normalised counts + 1, from a DESeq2 fit on these 9
+  samples only (no `E6`, no `TP53`). Brackets: DESeq2 adjusted p of the three
+  pairwise contrasts.
+- **Right, patients:** one panel per sample set (All tumour, Tum dx, DTC all,
+  DTC dx, DTC rel), each with the three tumour groups, log2 of the
+  layout-corrected values + 1; the control bone marrow in its own panel, for
+  reference, never tested. Brackets: limma adjusted p of the three pairwise
+  comparisons in that set, from the
+  [differential expression](#differential-expression-atrxdel-mycnamp-and-atrxwtmycnwt)
+  below (tested on the uncorrected values, with the layout in the model).
+  The sets overlap, so a patient appears in several panels. Within a box, a
+  patient's samples are averaged into one point (e.g. the Tum dx and DTC
+  samples of one patient in "All tumour"); the count under each box is in
+  patients.
+
+Bracket labels: the adjusted p (FDR); **n.t.**: not tested, the gene is below
+that analysis's expression filter; **NA**: tested, but DESeq2's independent
+filtering withheld the adjusted p.
+
+
+```{r atrx-data, results = "asis"}
+# ── Inputs ───────────────────────────────────────────────────────────────────
+# The interactor list lives in this repository; resolve it from the Rmd's own
+# path, since the Snakemake rule knits from a temporary directory.
+atrx_tsv <- if (nzchar(params$atrx_interactors)) params$atrx_interactors else
+  file.path(dirname(knitr::current_input(dir = TRUE)), "..", "analysis",
+            "atrx_interactors", "atrx_interactors.tsv")
+ai <- if (file.exists(atrx_tsv)) read.delim(atrx_tsv, colClasses = "character") else NULL
+if (is.null(ai)) cat("\n> **Not available.** `", atrx_tsv, "` was not found.\n\n", sep = "")
+
+# SK-N-SH: the DESeq2 fit on the three transduced lines only (sample set
+# params$noe6_set): its normalised counts, and the results of its three
+# pairwise contrasts for the brackets.
+NOE6 <- function(name) paste0(name, "_", params$noe6_set)
+CELL_PAIRS <- list(c("ATRX_FL", "EmptyVector"), c("ATRX_IFF", "EmptyVector"),
+                   c("ATRX_IFF", "ATRX_FL"))
+nc <- grab("deseq2", NOE6("ATRX_IFF_vs_ATRX_FL"), "normalized_counts.csv")
+if (is.null(nc)) missing_note("deseq2", NOE6("ATRX_IFF_vs_ATRX_FL"), "normalized_counts.csv")
+cell_res <- lapply(CELL_PAIRS, function(pr)
+  grab("deseq2", NOE6(paste0(pr[1], "_vs_", pr[2])), "results.csv"))
+
+# Panels on the patient side: one per sample set, then the control.
+NB_BOX <- c(vapply(NB_SETS, `[[`, "", "label"), "control")
+
+# Patients: the samples selected in "Patient cohort" (box_samples), on the
+# layout-corrected matrix.
+pat <- cell <- NULL
+if (!is.null(nb_expr) && !is.null(box_samples) && !is.null(ai)) {
+  # One row per sample and panel: the tumour samples once per set they belong
+  # to, the control in its own panel.
+  in_box <- function(d, label) { d$box <- rep(label, nrow(d)); d }
+  tum <- box_samples[box_samples$status %in% NB_TUMOUR, ]
+  keep <- do.call(rbind, c(
+    lapply(NB_SETS, function(set) in_box(nb_set_samples(tum, set), set$label)),
+    list(in_box(box_samples[box_samples$status %in% "control", ], "control"))))
+  rownames(keep) <- NULL
+
+  # Interactor rows: Ensembl ID first, then the symbol, then previous symbols.
+  ens <- sub("\\.[0-9]+$", "", nb_expr$GeneID)
+  rows <- vapply(seq_len(nrow(ai)), function(i) {
+    prev <- trimws(strsplit(ai$previous_symbols[i], ";")[[1]])
+    hit <- c(which(ens == ai$ensembl_gene_id[i]),
+             which(nb_expr$gene_name == ai$gene[i]),
+             which(nb_expr$gene_name %in% prev[nzchar(prev)]))
+    if (length(hit)) hit[1] else NA_integer_
+  }, integer(1))
+  vals <- as.matrix(nb_expr[rows[!is.na(rows)], box_samples$omics_id, drop = FALSE])
+  n_neg <- sum(vals < 0, na.rm = TRUE)
+  if (n_neg) cat(sprintf(paste(
+    "\nNegative values after the layout correction, set to 0 before",
+    "log2(value + 1): %d.\n\n"), n_neg))
+  pat <- data.frame(gene = rep(ai$gene[!is.na(rows)], times = ncol(vals)),
+                    omics_id = rep(box_samples$omics_id, each = nrow(vals)),
+                    value = log2(pmax(as.vector(vals), 0) + 1)) %>%
+    inner_join(keep[, c("omics_id", "status", "box", "patient")], by = "omics_id",
+               relationship = "many-to-many") %>%
+    group_by(gene, status, box, patient) %>%
+    summarise(value = mean(value), .groups = "drop") %>%
+    mutate(box = factor(box, NB_BOX), status = factor(status, NB_STATUS),
+           key = factor(paste(box, status, sep = "|"),
+                        levels = paste(rep(NB_BOX, each = length(NB_STATUS)),
+                                       NB_STATUS, sep = "|")))
+}
+
+# SK-N-SH, log2(normalised counts + 1); the epicode GTF names genes by symbol.
+# mid: the gene's ID in the count matrix (its symbol, or a previous symbol).
+if (!is.null(nc) && !is.null(meta) && !is.null(ai)) {
+  ids <- tolower(nc$gene_id)
+  crow <- vapply(seq_len(nrow(ai)), function(i) {
+    cand <- tolower(c(ai$gene[i], trimws(strsplit(ai$previous_symbols[i], ";")[[1]])))
+    hit <- match(cand[nzchar(cand)], ids)
+    if (any(!is.na(hit))) hit[!is.na(hit)][1] else NA_integer_
+  }, integer(1))
+  cell <- nc[crow[!is.na(crow)], , drop = FALSE] %>%
+    mutate(gene = ai$gene[!is.na(crow)]) %>% rename(mid = gene_id) %>%
+    pivot_longer(-c(gene, mid), names_to = "sample", values_to = "value") %>%
+    inner_join(meta, by = "sample") %>%
+    mutate(value = log2(value + 1), condition = cond_factor(as.character(condition)))
+}
+
+# ── Brackets: one row per gene, panel and pair ──────────────────────────────
+# present = FALSE: the gene is not in that analysis's results (below its
+# expression filter); padj NA with present = TRUE: tested, padj withheld.
+padj_label <- function(present, padj)
+  ifelse(!present, "n.t.", ifelse(is.na(padj), "NA", fmt_p(padj)))
+cell_br <- NULL
+if (!is.null(cell)) {
+  ids <- unique(cell[, c("gene", "mid")])
+  cell_br <- do.call(rbind, lapply(seq_along(CELL_PAIRS), function(k) {
+    r <- cell_res[[k]]
+    if (is.null(r)) return(NULL)
+    hit <- match(ids$mid, r$gene_id)
+    data.frame(gene = ids$gene, panel = "SK-N-SH", g1 = CELL_PAIRS[[k]][1],
+               g2 = CELL_PAIRS[[k]][2], label = padj_label(!is.na(hit), r$padj[hit]))
+  }))
+}
+pat_br <- NULL
+if (!is.null(pat) && !is.null(nbde)) {
+  pat_br <- do.call(rbind, lapply(names(NB_SETS), function(k) {
+    x <- nbde[[k]]
+    do.call(rbind, lapply(x$res, function(r) {
+      de <- r$de
+      ens_de <- sub("\\.[0-9]+$", "", de$ensembl_id)
+      hit <- ifelse(!is.na(ai$ensembl_gene_id) & ai$ensembl_gene_id %in% ens_de,
+                    match(ai$ensembl_gene_id, ens_de), match(ai$gene, de$gene_id))
+      data.frame(gene = ai$gene, panel = NB_SETS[[k]]$label, g1 = r$num, g2 = r$den,
+                 label = padj_label(!is.na(hit), de$padj[hit]))
+    }))
+  }))
+}
+
+# ── One row per gene ─────────────────────────────────────────────────────────
+# SK-N-SH on the left on its own y-axis, the patient panels on the right on
+# one shared y-axis: two plots joined side by side, since one facet grid cannot
+# give a single panel its own y-axis. Patient boxes use the ATRX/MYCN group
+# colours (as in the PCAs), the control grey, so the condition colours stay
+# unique to SK-N-SH.
+NB_BOX_FILL <- c(NB_GROUP_COL, control = "#D9D9D9")
+atrx_theme <- theme_bw(base_size = 10) +
+  theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank(),
+        axis.text.x  = element_text(angle = 45, hjust = 1, size = 8.5, colour = "grey20"),
+        axis.text.y  = element_text(size = 8),
+        axis.title.y = element_text(size = 8.5, colour = "grey30"),
+        strip.text   = element_text(size = 9, face = "bold"),
+        strip.background = element_rect(fill = "grey95", colour = "grey80"),
+        plot.title   = element_text(face = "bold", size = 11),
+        legend.position = "none", plot.margin = margin(4, 6, 2, 4))
+
+# Median line colour for a box fill: white where the fill is dark (relative
+# luminance < 0.179, where white contrasts more than black), else the outline
+# grey. A grey median vanishes on dark fills such as ATRX_FL.
+median_ink <- function(fill) {
+  v <- grDevices::col2rgb(fill) / 255
+  v <- ifelse(v <= 0.03928, v / 12.92, ((v + 0.055) / 1.055)^2.4)
+  ifelse(colSums(v * c(0.2126, 0.7152, 0.0722)) < 0.179, "white", "grey25")
+}
+
+# empty = TRUE draws the same panels without data, for a gene missing from one
+# dataset only, so every row keeps the same layout.
+atrx_boxes <- function(p, empty = FALSE) {
+  if (empty) return(p + geom_blank() + atrx_theme +
+                      theme(axis.text.y = element_blank(), axis.ticks.y = element_blank()))
+  p + geom_boxplot(outlier.shape = NA, width = 0.62, linewidth = 0.3, colour = "grey25") +
+    stat_summary(aes(colour = after_scale(median_ink(fill))), fun = median,
+                 fun.min = median, fun.max = median, geom = "errorbar",
+                 width = 0.62, linewidth = 0.45, show.legend = FALSE) +
+    geom_point(position = position_jitter(width = 0.13, height = 0, seed = 1),
+               shape = 21, fill = "white", colour = "grey15", size = 0.9, stroke = 0.3) +
+    atrx_theme
+}
+
+# Comparison brackets above the boxes. br: panel, g1, g2, label; xlev: for each
+# panel, its x levels in drawing order (a bracket's ends are matched against
+# them); facet: the facet column. Brackets stack from the narrowest up.
+# The facet column is a factor with the panels' order: as plain text it would
+# make ggplot sort the panels alphabetically.
+atrx_brackets <- function(br, xlev, facet, ymax, step) {
+  if (is.null(br) || !nrow(br)) return(NULL)
+  x1 <- mapply(function(pn, g) match(g, xlev[[pn]]), br$panel, br$g1)
+  x2 <- mapply(function(pn, g) match(g, xlev[[pn]]), br$panel, br$g2)
+  ok <- !is.na(x1) & !is.na(x2)
+  br <- br[ok, , drop = FALSE]; x1 <- x1[ok]; x2 <- x2[ok]
+  if (!nrow(br)) return(NULL)
+  br$x1 <- pmin(x1, x2); br$x2 <- pmax(x1, x2)
+  br$level <- ave(br$x2 - br$x1 + br$x1 / 10, br$panel, FUN = rank)
+  br$y <- ymax + step * br$level
+  br$tick <- br$y - step * 0.3
+  br[[facet]] <- factor(br$panel, levels = names(xlev))
+  seg <- function(...) geom_segment(data = br, aes(...), inherit.aes = FALSE,
+                                    linewidth = 0.3, colour = "grey30")
+  list(seg(x = x1, xend = x2, y = y, yend = y),
+       seg(x = x1, xend = x1, y = y, yend = tick),
+       seg(x = x2, xend = x2, y = y, yend = tick),
+       geom_text(data = br, aes(x = (x1 + x2) / 2, y = y + step * 0.06, label = label),
+                 inherit.aes = FALSE, size = 2.2, vjust = 0, colour = "grey20"),
+       expand_limits(y = ymax + step * (max(br$level) + 0.9)))
+}
+bracket_step <- function(v) 0.09 * max(diff(range(v, na.rm = TRUE)), 1)
+
+atrx_cell_plot <- function(d, br, title, empty = FALSE) {
+  d$panel <- "SK-N-SH"
+  p <- atrx_boxes(ggplot(d, aes(condition, value, fill = condition)), empty) +
+    facet_grid(. ~ panel, scales = "free_x", space = "free_x") +
+    scale_fill_manual(values = PAL) +
+    labs(title = title, x = NULL, y = "log2(norm. counts + 1)")
+  if (empty) return(p)
+  p + atrx_brackets(br, list(`SK-N-SH` = levels(droplevels(d$condition))), "panel",
+                    max(d$value), bracket_step(d$value))
+}
+
+atrx_patient_plot <- function(d, br, title = NULL, empty = FALSE) {
+  n <- table(droplevels(d$key))
+  lab <- sub("^.*\\|", "", names(n))
+  if (!empty) lab <- sprintf("%s (%d)", lab, n)
+  p <- atrx_boxes(ggplot(d, aes(key, value, fill = status)), empty) +
+    facet_grid(. ~ box, scales = "free_x", space = "free_x") +
+    scale_x_discrete(labels = setNames(lab, names(n))) +
+    scale_fill_manual(values = NB_BOX_FILL) +
+    labs(title = title, x = NULL, y = "log2(corrected value + 1)")
+  if (empty) return(p)
+  # x levels of each panel are its keys ("<set>|<group>"); brackets name groups.
+  xlev <- lapply(setNames(levels(droplevels(d$box)), levels(droplevels(d$box))),
+                 function(b) sub("^.*\\|", "", levels(droplevels(d$key[d$box == b]))))
+  p + atrx_brackets(br, xlev, "box", max(d$value), bracket_step(d$value))
+}
+
+atrx_rows <- function(list_name) {
+  if (is.null(ai) || (is.null(cell) && is.null(pat))) return(invisible())
+  genes <- ai[ai$list == list_name, ]
+  absent <- setdiff(genes$gene, c(cell$gene, pat$gene))
+  if (length(absent)) cat("\nNot found in either dataset:",
+                          paste(absent, collapse = ", "), "\n\n")
+  # Layout templates for a gene missing from one dataset only.
+  cell_blank <- if (!is.null(cell)) transform(cell[cell$gene == cell$gene[1], ], value = 0)
+  pat_blank  <- if (!is.null(pat)) mutate(filter(pat, gene == gene[1]), value = 0)
+  for (i in which(!genes$gene %in% absent)) {
+    g  <- genes$gene[i]
+    dc <- cell[cell$gene == g, ]
+    dp <- pat[pat$gene == g, ]
+    title <- g
+    if (!is.null(cell) && !nrow(dc)) title <- paste0(title, "   ·   below the count filter in SK-N-SH")
+    if (!is.null(pat) && !nrow(dp))  title <- paste0(title, "   ·   not in the patient matrix")
+    left  <- if (!is.null(cell))
+      atrx_cell_plot(if (nrow(dc)) dc else cell_blank, cell_br[cell_br$gene == g, , drop = FALSE],
+                     title, empty = !nrow(dc))
+    right <- if (!is.null(pat))
+      atrx_patient_plot(if (nrow(dp)) dp else pat_blank, pat_br[pat_br$gene == g, , drop = FALSE],
+                        title = if (is.null(cell)) title, empty = !nrow(dp))
+    if (is.null(left) || is.null(right)) {
+      print(if (is.null(left)) right else left)
+      next
+    }
+    grid::grid.newpage()
+    grid::grid.draw(cbind(ggplotGrob(left), ggplotGrob(right), size = "max"))
+  }
+}
+```
+
+
+## ATRX_FL interactors
+
+```{r atrx-fl, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
+# fig.retina = 1: one image per gene, so 2x images would add ~4 MB to the HTML.
+atrx_rows("FL")
+```
+
+## ATRX_IFF interactors
+
+```{r atrx-iff, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
+atrx_rows("IFF")
+```
+
+## Shared interactors
+
+Interactors of both `ATRX_FL` and `ATRX_IFF`.
+
+```{r atrx-shared, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
+atrx_rows("Shared")
+```
+
+
+---
+
+# Differential expression: ATRXdel, MYCNamp and ATRXwtMYCNwt
+
+Genome-wide differential expression between the three tumour groups of the
+[patient cohort](#patient-cohort), tested pairwise: **ATRXdel vs MYCNamp**,
+**ATRXdel vs ATRXwtMYCNwt** and **MYCNamp vs ATRXwtMYCNwt**. Each comparison is
+run five times:
+- every tumour sample together;
+- primary tumours at diagnosis (Tum dx);
+- every bone-marrow sample pooled (DTC, all timepoints);
+- bone marrow at diagnosis (DTC dx);
+- bone marrow at relapse (DTC rel).
+
+The control bone marrow is left out: it is not the same cells, so it is not
+compared against. Groups,
+categories and excluded samples are the ones defined in the
+[patient cohort](#patient-cohort), with the samples per analysis in
+[Sample sets](#sample-sets); the interactor boxplots use the same five sets.
+
+**Data.** The normalised counts from the same reanalysis, *without* the
+library-layout correction (`full_omics_expression_data_normalized_counts.csv`).
+The interactor boxplots use the corrected matrix, but `removeBatchEffect` output is
+meant for plotting, not for testing: the fit would not know that degrees of
+freedom were spent on the layout, so p-values would come out too small
+([limma `removeBatchEffect` help page](https://rdrr.io/bioc/limma/man/removebatcheffect.html)).
+The library layout (`library_layout` in `metadata_table_wStage.xlsx`) is put in
+the model instead.
+
+**Model.** [limma](https://doi.org/10.1093/nar/gkv007) on log2(normalised
+counts + 1). It uses the "limma-trend" approach of
+[Law et al. 2014](https://doi.org/10.1186/gb-2014-15-2-r29) for log-counts:
+an empirical Bayes variance trend on mean expression, with robust hyperparameters.
+The design is `~ 0 + group + layout`, plus the sample category (Tum dx, Tum TRE,
+DTC dx, …) in the two pooled analyses. A covariate is dropped in an analysis
+where it has a single level. In the combined analysis, category is coded so
+that each tumour group's estimate is its average over the tumour categories
+(sum-to-zero coding). Where one patient contributes several samples (as in the
+pooled analyses), the patient is a blocking factor, with the within-patient
+correlation estimated by `duplicateCorrelation`
+([Smyth et al. 2005](https://doi.org/10.1093/bioinformatics/bti270)). Each
+analysis tests only genes with a value above 1 in at least as many samples as
+its smallest group. Significant genes: BH-adjusted p < `r params$padj` and
+|log2FC| ≥ `r params$lfc`, the thresholds used everywhere in this report.
+
+**Enrichment.** [fgsea](https://doi.org/10.1101/060012) on the genes ranked by
+the limma moderated t. The collections are MSigDB
+[Hallmark](https://doi.org/10.1016/j.cels.2015.12.004) and GO biological process
+(via `msigdbr`), and KEGG. Plots and tables follow the
+GSEA section of the cell-line report: significant pathways only (padj <
+`r params$padj`), the top 12 by |NES| on each side. The complete results,
+significant or not, are in the exported tables.
+
+**Pathways across groups.** Each analysis opens with one test per pathway
+instead of one per pair. Every pathway gets a score per sample from
+[GSVA](https://doi.org/10.1186/1471-2105-14-7) (Gaussian kernel, on the same
+log2 values). limma then fits the design above to the scores, and a moderated
+F-test ([Smyth 2004](https://doi.org/10.2202/1544-6115.1027)) asks whether the
+three tumour groups differ at all. Post-hoc pairwise differences show which
+groups drive it. Because this tests samples rather than genes, correlation
+between the genes of a set does not inflate it. fgsea's gene-permutation
+p-values below are inflated by that correlation, increasingly so for large sets
+([Wu & Smyth 2012](https://doi.org/10.1093/nar/gks461)). The F-test is
+therefore the better guide to how strongly a pathway separates the groups.
+
+**Direction.** In "A vs B", log2FC > 0 and NES > 0 mean higher in A.
+
+Every comparison is also exported: the volcano and enrichment plots as PDFs under
+`figures/patients/`, and the full limma and fgsea results plus the up/down gene lists as
+CSVs under `tables/patients/`. Both sit in one folder per analysis (`all_combined`,
+`tumour_dx`, `BM_pooled`, `BM_dx`, `BM_relapse`).
+
+**Checks.** The overview PCA of every tumour sample is in
+[Sample overview](#sample-overview). Each comparison opens with a QC line and
+two plots:
+- the number of samples and patients per group;
+- the histogram of raw p-values ([Robinson 2014](http://varianceexplained.org/statistics/interpreting-pvalue-histogram/)):
+  flat means no signal, a spike at 0 means signal, a pile-up near 1 means the
+  model fits poorly;
+- a PCA of the two groups' samples alone, on the layout-corrected file.
+
+
+```{r patient-de, results = "asis"}
+# Fits computed at the end of "Patient cohort" (chunk patient-de-fit), so
+# that section 2 can use them; this chunk only draws them.
+if (length(nbde_notes)) cat(nbde_notes, sep = "")
 
 # ── Drawing one analysis ─────────────────────────────────────────────────────
 # Significant genes in two scrollable lists side by side, ranked like

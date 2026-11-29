@@ -864,11 +864,13 @@ every run would overwrite that work.
 
 **Cell lines.** Experimental design → QC (library metrics, ATRX and vector
 markers, sample correlation) → PCA → how TP53 differs from the E6 lineage →
-rescue assessment → the E6 lineage alone → GSEA → genes and pathways shared by
-ATRX_FL and ATRX_IFF. Up to the rescue assessment, everything uses the
-15-sample fit; from "The E6 lineage alone" on, the QC and every contrast come
-from the fit on the 12 E6-derived samples (sample set `E6only`, contrasts
-`*_E6only`, report param `e6_set`).
+rescue assessment → the E6 lineage alone → the transduced lines alone → GSEA →
+genes and pathways shared by ATRX_FL and ATRX_IFF. Up to the rescue assessment,
+everything uses the 15-sample fit. "The E6 lineage alone", GSEA and the shared
+genes use the fit on the 12 E6-derived samples (sample set `E6only`, contrasts
+`*_E6only`, report param `e6_set`). "The transduced lines alone" repeats that
+section without E6, on the fit on EmptyVector, ATRX_FL and ATRX_IFF only
+(sample set `transduced`, contrasts `*_transduced`, report param `noe6_set`).
 
 **Patients.** Three sections:
 
@@ -880,9 +882,13 @@ from the fit on the 12 E6-derived samples (sample set `E6only`, contrasts
    boxplots and the differential expression, and an overview PCA. Groups come from the
    `classification` column of `metadata_table_wStage.xlsx`; tissue, patient
    and timepoint from the sample ID.
-2. *ATRX interactors*: one row per interactor gene, the five SK-N-SH
-   conditions next to the patient groups, one box per sample set (one point
-   per patient) and one for the control.
+2. *ATRX interactors*: one row per interactor gene (ATRX_FL, ATRX_IFF and
+   shared lists). Left: the three transduced SK-N-SH lines from the 9-sample
+   fit (sample set `transduced`), with the DESeq2 adjusted p of the three
+   pairwise contrasts. Right: one panel per sample set with the three tumour
+   groups (one point per patient), with the limma adjusted p of the three
+   pairwise comparisons from section 3, and the control in its own panel. The
+   limma and fgsea fits therefore run at the end of section 1.
 3. *Differential expression*: the patient groups ATRXdel, MYCNamp and
    ATRXwtMYCNwt compared pairwise (limma-trend on the uncorrected normalised
    counts with library layout as a covariate, fgsea on Hallmark, KEGG and

@@ -4,9 +4,10 @@ Expression of the predicted ATRX FL / IFF / shared interactors (`atrx_interactor
 in two places:
 
 - **The patient report** (`report/patients_report.Rmd`, section "ATRX
-  interactors"): one row per gene, the four E6-derived SK-N-SH conditions next to the
-  internal neuroblastoma cohort (`reanalysis.NB.bulkRNA`) split by ATRX / MYCN
-  status. Point the report's `nb_expression`, `nb_counts` and `nb_metadata`
+  interactors"): one row per gene, the three transduced SK-N-SH lines next to
+  the internal neuroblastoma cohort (`reanalysis.NB.bulkRNA`), one panel per
+  sample set with the three ATRX / MYCN groups, with the pairwise FDRs as
+  brackets. Point the report's `nb_expression`, `nb_counts` and `nb_metadata`
   params at the cohort files; the sample selection and every exclusion are
   listed in its "Patient cohort" section.
 - **`01_plot_epicode.R`**: standalone epicode PDFs with statistics, not part of

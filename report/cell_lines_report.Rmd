@@ -16,6 +16,9 @@ params:
   # their own: DESeq2.sample_sets in config_epicode.yaml. The contrasts fitted
   # on it are named <contrast>_<e6_set>, its design QC is design_qc/<e6_set>/.
   e6_set: "E6only"
+  # "The transduced lines alone": the fit on EmptyVector, ATRX_FL and ATRX_IFF
+  # only (no E6); contrasts <contrast>_<noe6_set>, design QC design_qc/<noe6_set>/.
+  noe6_set: "transduced"
   # ATRX_FL, ATRX_IFF, EGFP and mCherry are NOT listed here even though they
   # are constructs, not biology: with DesignQC.total_feature.substitute_as and
   # downstream_exclude_genes set (see config_epicode.yaml), the pipeline
@@ -709,6 +712,185 @@ if (is.null(goi) || nrow(goi) == 0) {
 > than `E6`, while it is much higher in `ATRX_IFF`. This support a role of ATRX in repressing HOXB expression.
 > The overexpression of HOXB genes in `ATRX_IFF` compared to `E6` could mean that the fusion has an active role in HOXB expression, 
 > more than just not recruiting PRC2.
+
+---
+
+# The transduced lines alone (without E6)
+
+Section 6 again, without `E6`: only `EmptyVector`, `ATRX_FL` and `ATRX_IFF`,
+which share the clone, the transduction and the vector backbone, so the ATRX
+construct is the only intended difference. The design QC and DESeq2 are
+re-fitted on these 9 samples (sample set `transduced` in `config_epicode.yaml`;
+contrasts named `<contrast>_transduced`). The three pairwise comparisons below
+are the ones between the three groups.
+
+```{r tr-setup}
+# Output name of a contrast fitted on the three transduced lines only.
+TRFIT <- function(name) paste0(name, "_", params$noe6_set)
+```
+
+
+## Quality control, transduced lines only
+
+### Library-level metrics
+
+Per-sample values: the same as above, without `TP53` and `E6`.
+
+```{r tr-qc-lib, fig.height = 6}
+qc_tr <- grab("design_qc", params$noe6_set, "design_qc_summary.csv")
+if (is.null(qc_tr)) missing_note("design_qc", params$noe6_set, "design_qc_summary.csv") else
+  qc_library_plot(qc_tr)
+```
+
+### ATRX and vector markers
+
+Normalised with size factors estimated on the 9 samples of the three transduced lines.
+
+```{r tr-qc-markers, fig.height = 9}
+mk_tr <- grab("design_qc", params$noe6_set, "marker_expression.csv")
+if (is.null(mk_tr)) missing_note("design_qc", params$noe6_set, "marker_expression.csv") else
+  qc_markers_plot(mk_tr)
+```
+
+```{r tr-qc-atrx-table}
+qc_atrx_table(mk_tr)
+```
+
+### Sample–sample correlation
+
+Variance-stabilised on the 9 samples of the three transduced lines.
+
+```{r tr-qc-cor, fig.height = 5.5}
+cm_tr <- grab("design_qc", params$noe6_set, "sample_correlation.csv")
+if (is.null(cm_tr)) missing_note("design_qc", params$noe6_set, "sample_correlation.csv") else
+  qc_cor_plot(cm_tr, "Spearman correlation (VST), transduced lines only",
+              values = TRUE)
+```
+
+## PCA, transduced lines only
+
+```{r tr-pca, fig.height = 5}
+co <- grab("pca", "transduced_only", "no_vector_no_transgene_coords.csv")
+ve <- grab("pca", "transduced_only", "no_vector_no_transgene_variance_explained.csv")
+if (is.null(co)) {
+  missing_note("pca", "transduced_only", "no_vector_no_transgene_coords.csv")
+} else {
+  pv <- if (!is.null(ve)) setNames(ve$percent_variance, ve$PC) else c(PC1=NA, PC2=NA)
+  print(
+    co %>% mutate(condition = cond_factor(condition)) %>%
+      ggplot(aes(PC1, PC2, colour = condition, label = sample)) +
+      geom_point(size = 3) +
+      ggrepel::geom_text_repel(size = 2.6, show.legend = FALSE, max.overlaps = 20) +
+      scale_colour_manual(values = PAL) +
+      labs(title = "Transduced lines, reporter and ATRX features removed",
+           subtitle = "clone, transduction and vector held constant; only the ATRX construct differs",
+           x = sprintf("PC1: %.1f%% variance", pv[["PC1"]]),
+           y = sprintf("PC2: %.1f%% variance", pv[["PC2"]]),
+           colour = "Condition")
+  )
+}
+```
+
+## The three construct comparisons
+
+```{r tr-three, fig.height = 4.5, results = "asis"}
+trio <- list(
+  c("ATRX_FL_vs_EmptyVector",  "ATRX_FL",  "EmptyVector",
+    "Full-length rescue against its own transduced control"),
+  c("ATRX_IFF_vs_EmptyVector", "ATRX_IFF", "EmptyVector",
+    "In-frame fusion against the same control")
+)
+trio_tally_tr <- list()
+for (t4 in trio) {
+  r <- de_results("deseq2", TRFIT(t4[1]), "results.csv")
+  cat("\n\n###", t4[4], "\n\n")
+  if (is.null(r)) { missing_note("deseq2", TRFIT(t4[1]), "results.csv"); next }
+  trio_tally_tr[[t4[1]]] <- de_counts(r)
+  print(volcano(r, t4[1], num = t4[2], den = t4[3]))
+  cat("\n\n")
+  print(kable(top_genes(r, n = 8)))
+  cat("\n\n")
+}
+```
+
+### The two constructs against each other
+
+```{r tr-three-fl-iff-rna, fig.height = 4.5, results = "asis"}
+r_fl_iff_tr <- de_results("deseq2", TRFIT("ATRX_IFF_vs_ATRX_FL"), "results.csv")
+if (is.null(r_fl_iff_tr)) {
+  missing_note("deseq2", TRFIT("ATRX_IFF_vs_ATRX_FL"), "results.csv")
+} else {
+  trio_tally_tr[["ATRX_IFF_vs_ATRX_FL"]] <- de_counts(r_fl_iff_tr)
+  print(volcano(r_fl_iff_tr, "ATRX_IFF_vs_ATRX_FL", num = "ATRX_IFF", den = "ATRX_FL"))
+  cat("\n\n")
+  print(kable(top_genes(r_fl_iff_tr, n = 8)))
+}
+```
+
+
+
+```{r tr-three-fl-iff-prot, fig.height = 4.5, results = "asis"}
+if (!is.null(r_fl_iff_tr)) {
+  prot_sig <- load_proteomics_sig()
+  if (is.null(prot_sig)) {
+    cat("\n> **Not available.** Proteomics overlay skipped: `params$proteomics_xlsx`",
+        "was not found, or is missing the expected sheet/columns for comparison",
+        paste0("`", params$proteomics_comparison, "`.\n\n"))
+  } else {
+    cat("\n\n**Proteomics concordance (RNA vs LC-MS/MS protein), same contrast:**\n\n")
+    print(proteomic_volcano(r_fl_iff_tr, "Proteomics-filtered: ATRX_IFF_vs_ATRX_FL",
+                            num = "ATRX_IFF", den = "ATRX_FL", prot_sig))
+  }
+}
+```
+
+
+```{r tr-three-fl-iff-combo, fig.height = 4.5, results = "asis"}
+if (!is.null(r_fl_iff_tr) && exists("prot_sig") && !is.null(prot_sig)) {
+  cat("\n\n**Combined view: all genes, proteomics-significant hits starred**\n\n")
+  print(volcano_with_proteomic(r_fl_iff_tr, "ATRX_IFF_vs_ATRX_FL (proteomics overlay)",
+                               num = "ATRX_IFF", den = "ATRX_FL", prot_sig))
+}
+```
+
+
+```{r tr-trio-tally}
+if (length(trio_tally_tr)) {
+  do.call(rbind, trio_tally_tr) %>% as.data.frame() %>%
+    tibble::rownames_to_column("contrast") %>% mutate(total = up + down) %>%
+    kable(caption = "Differentially expressed genes within the transduced lines")
+}
+```
+
+## Genes of interest, transduced lines only
+
+```{r tr-goi, fig.height = 4}
+# Every transduced-only contrast is fitted on the same 9 samples, so any of them
+# carries the same normalised counts.
+goi <- gene_long(grab("deseq2", TRFIT("ATRX_IFF_vs_ATRX_FL"), "normalized_counts.csv"), meta)
+if (!is.null(goi)) {
+  goi <- goi %>% filter(tolower(gene_id) %in% tolower(params$highlight_genes))
+}
+if (is.null(goi) || nrow(goi) == 0) {
+  missing_note("deseq2", TRFIT("ATRX_IFF_vs_ATRX_FL"), "normalized_counts.csv")
+} else {
+  print(
+    goi %>% filter(condition != "TP53") %>%
+      group_by(gene_id, condition) %>%
+      summarise(mean = mean(value), sd = sd(value), .groups = "drop") %>%
+      ggplot(aes(condition, mean, fill = condition)) +
+      geom_col() +
+      geom_errorbar(aes(ymin = pmax(mean - sd, 0), ymax = mean + sd),
+                    width = .25, linewidth = .3) +
+      facet_wrap(~ gene_id, scales = "free_y", nrow = 1) +
+      scale_fill_manual(values = PAL, guide = "none") +
+      labs(title = "Genes of interest, transduced lines", x = NULL,
+           y = "normalised count") +
+      theme(axis.text.x = element_text(angle = 45, hjust = 1))
+  )
+}
+```
+
 
 ---
 
