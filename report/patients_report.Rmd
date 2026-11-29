@@ -38,6 +38,9 @@ params:
   # transduced lines only (DESeq2.sample_sets in config_epicode.yaml); its
   # contrasts are named <contrast>_<noe6_set>.
   noe6_set: "transduced"
+  # The same for the four E6-derived lines (E6 included): contrasts
+  # <contrast>_<e6_set>.
+  e6_set: "E6only"
   # Interactor list; "" = analysis/atrx_interactors/atrx_interactors.tsv in
   # this repository.
   atrx_interactors: ""
@@ -117,7 +120,7 @@ normalised counts are used:
 - `full_omics_expression_data_normalized_counts_liblayout_corrected.csv`:
   limma's `removeBatchEffect` removed the library-layout effect (single-end
   unstranded, single-end stranded, paired-end), with the material kept in the
-  design. Used for display only: the [ATRX-interactor](#atrx-interactors)
+  design. Used for display only: the [ATRX-interactor](#atrx-interactors-sk-n-sh-with-e6)
   boxplots and the PCAs.
 - `full_omics_expression_data_normalized_counts.csv`: the same values without
   the correction. Tested in the
@@ -207,8 +210,10 @@ NB_SETS <- list(
 nb_set_samples <- function(d, set)
   if (is.null(set$categories)) d else d[d$category %in% set$categories, , drop = FALSE]
 NB_EXPR_MIN <- 1  # log2 scale: a gene is tested where above this in enough samples
-# Okabe-Ito colours: distinct from the cell-line condition palette.
-NB_GROUP_COL  <- c(ATRXdel = "#D55E00", MYCNamp = "#0072B2", ATRXwtMYCNwt = "#009E73")
+# Teal / gold / sky: no hue shared with the cell-line conditions (E6 purple,
+# EmptyVector orange, ATRX_FL navy, ATRX_IFF crimson); checked for colour-
+# blind separation against them and each other.
+NB_GROUP_COL  <- c(ATRXdel = "#1B9E77", MYCNamp = "#E6AB02", ATRXwtMYCNwt = "#66A9E0")
 NB_LAYOUT_COL <- c("#CC79A7", "#E69F00", "#56B4E9", "#999999")
 
 # ── One sample selection for the whole report ────────────────────────────────
@@ -374,7 +379,7 @@ above. The sets overlap: "All tumour" holds every tumour sample, "DTC all"
 every bone-marrow sample. Each set is one
 [differential-expression](#differential-expression-atrxdel-mycnamp-and-atrxwtmycnwt)
 analysis, in which the three groups are compared pairwise, and one panel
-in the [ATRX-interactor](#atrx-interactors) plots.
+in the [ATRX-interactor](#atrx-interactors-sk-n-sh-with-e6) plots.
 
 ```{r cohort-analyses, results = "asis"}
 if (!is.null(nb_de_samples)) {
@@ -712,7 +717,7 @@ if (!all(pkgs_ok)) {
 
 ---
 
-# ATRX interactors
+# ATRX interactors, SK-N-SH with E6
 
 A proteomics co-immunoprecipitation experiment and an analysis 
 by Celine Prakash identified proteins interacting with `ATRX_FL` or `ATRX_IFF`. 
@@ -727,10 +732,11 @@ and by the five [sample sets](#sample-sets) of the differential expression.
 
 Each row is one gene:
 
-- **Left, SK-N-SH:** the three transduced lines (`EmptyVector`, `ATRX_FL`,
-  `ATRX_IFF`), log2 normalised counts + 1, from a DESeq2 fit on these 9
-  samples only (no `E6`, no `TP53`). Brackets: DESeq2 adjusted p of the three
-  pairwise contrasts.
+- **Left, SK-N-SH:** the four E6-derived lines (`E6`, `EmptyVector`,
+  `ATRX_FL`, `ATRX_IFF`), log2 normalised counts + 1, from a DESeq2 fit on
+  these 12 samples (no `TP53`). Brackets: DESeq2 adjusted p of the six pairwise
+  contrasts. The [next section](#atrx-interactors-sk-n-sh-without-e6) repeats
+  the plots without `E6`.
 - **Right, patients:** one panel per sample set (All tumour, Tum dx, DTC all,
   DTC dx, DTC rel), each with the three tumour groups, log2 of the
   layout-corrected values + 1; the control bone marrow in its own panel, for
@@ -743,9 +749,10 @@ Each row is one gene:
   samples of one patient in "All tumour"); the count under each box is in
   patients.
 
-Bracket labels: the adjusted p (FDR); **n.t.**: not tested, the gene is below
-that analysis's expression filter; **NA**: tested, but DESeq2's independent
-filtering withheld the adjusted p.
+Bracket labels: the adjusted p (FDR), with \* < 0.05, \*\* < 0.01,
+\*\*\* < 0.001; **n.t.**: not tested, the gene is below that analysis's
+expression filter; **NA**: tested, but DESeq2's independent filtering withheld
+the adjusted p.
 
 
 ```{r atrx-data, results = "asis"}
@@ -758,23 +765,23 @@ atrx_tsv <- if (nzchar(params$atrx_interactors)) params$atrx_interactors else
 ai <- if (file.exists(atrx_tsv)) read.delim(atrx_tsv, colClasses = "character") else NULL
 if (is.null(ai)) cat("\n> **Not available.** `", atrx_tsv, "` was not found.\n\n", sep = "")
 
-# SK-N-SH: the DESeq2 fit on the three transduced lines only (sample set
-# params$noe6_set): its normalised counts, and the results of its three
-# pairwise contrasts for the brackets.
-NOE6 <- function(name) paste0(name, "_", params$noe6_set)
-CELL_PAIRS <- list(c("ATRX_FL", "EmptyVector"), c("ATRX_IFF", "EmptyVector"),
-                   c("ATRX_IFF", "ATRX_FL"))
-nc <- grab("deseq2", NOE6("ATRX_IFF_vs_ATRX_FL"), "normalized_counts.csv")
-if (is.null(nc)) missing_note("deseq2", NOE6("ATRX_IFF_vs_ATRX_FL"), "normalized_counts.csv")
-cell_res <- lapply(CELL_PAIRS, function(pr)
-  grab("deseq2", NOE6(paste0(pr[1], "_vs_", pr[2])), "results.csv"))
+# SK-N-SH, two DESeq2 fits, one per section: the four E6-derived lines
+# (sample set params$e6_set, all six pairs) and the three transduced lines
+# (params$noe6_set, three pairs). Each: normalised counts, and the results of
+# its pairwise contrasts (<numerator>_vs_<denominator>_<set>) for the brackets.
+CELL_FITS <- list(
+  with_e6 = list(set = params$e6_set, pairs = list(
+    c("EmptyVector", "E6"), c("ATRX_FL", "E6"), c("ATRX_IFF", "E6"),
+    c("ATRX_FL", "EmptyVector"), c("ATRX_IFF", "EmptyVector"), c("ATRX_IFF", "ATRX_FL"))),
+  without_e6 = list(set = params$noe6_set, pairs = list(
+    c("ATRX_FL", "EmptyVector"), c("ATRX_IFF", "EmptyVector"), c("ATRX_IFF", "ATRX_FL"))))
 
 # Panels on the patient side: one per sample set, then the control.
 NB_BOX <- c(vapply(NB_SETS, `[[`, "", "label"), "control")
 
 # Patients: the samples selected in "Patient cohort" (box_samples), on the
 # layout-corrected matrix.
-pat <- cell <- NULL
+pat <- NULL
 if (!is.null(nb_expr) && !is.null(box_samples) && !is.null(ai)) {
   # One row per sample and panel: the tumour samples once per set they belong
   # to, the control in its own panel.
@@ -814,7 +821,22 @@ if (!is.null(nb_expr) && !is.null(box_samples) && !is.null(ai)) {
 
 # SK-N-SH, log2(normalised counts + 1); the epicode GTF names genes by symbol.
 # mid: the gene's ID in the count matrix (its symbol, or a previous symbol).
-if (!is.null(nc) && !is.null(meta) && !is.null(ai)) {
+# present = FALSE in a bracket: the gene is not in that contrast's results
+# (below the count filter); padj NA with present = TRUE: padj withheld.
+# Stars on the adjusted p: * < 0.05, ** < 0.01, *** < 0.001.
+padj_label <- function(present, padj) {
+  stars <- ifelse(is.na(padj), "", ifelse(padj < 0.001, " ***", ifelse(padj < 0.01, " **",
+                  ifelse(padj < 0.05, " *", ""))))
+  ifelse(!present, "n.t.", ifelse(is.na(padj), "NA", paste0(fmt_p(padj), stars)))
+}
+build_cell <- function(fit) {
+  fit_name <- function(cn) paste0(cn, "_", fit$set)
+  nc <- grab("deseq2", fit_name("ATRX_IFF_vs_ATRX_FL"), "normalized_counts.csv")
+  if (is.null(nc)) {
+    missing_note("deseq2", fit_name("ATRX_IFF_vs_ATRX_FL"), "normalized_counts.csv")
+    return(list(cell = NULL, br = NULL))
+  }
+  if (is.null(meta) || is.null(ai)) return(list(cell = NULL, br = NULL))
   ids <- tolower(nc$gene_id)
   crow <- vapply(seq_len(nrow(ai)), function(i) {
     cand <- tolower(c(ai$gene[i], trimws(strsplit(ai$previous_symbols[i], ";")[[1]])))
@@ -826,24 +848,22 @@ if (!is.null(nc) && !is.null(meta) && !is.null(ai)) {
     pivot_longer(-c(gene, mid), names_to = "sample", values_to = "value") %>%
     inner_join(meta, by = "sample") %>%
     mutate(value = log2(value + 1), condition = cond_factor(as.character(condition)))
-}
-
-# ── Brackets: one row per gene, panel and pair ──────────────────────────────
-# present = FALSE: the gene is not in that analysis's results (below its
-# expression filter); padj NA with present = TRUE: tested, padj withheld.
-padj_label <- function(present, padj)
-  ifelse(!present, "n.t.", ifelse(is.na(padj), "NA", fmt_p(padj)))
-cell_br <- NULL
-if (!is.null(cell)) {
-  ids <- unique(cell[, c("gene", "mid")])
-  cell_br <- do.call(rbind, lapply(seq_along(CELL_PAIRS), function(k) {
-    r <- cell_res[[k]]
-    if (is.null(r)) return(NULL)
-    hit <- match(ids$mid, r$gene_id)
-    data.frame(gene = ids$gene, panel = "SK-N-SH", g1 = CELL_PAIRS[[k]][1],
-               g2 = CELL_PAIRS[[k]][2], label = padj_label(!is.na(hit), r$padj[hit]))
+  gid <- unique(cell[, c("gene", "mid")])
+  br <- do.call(rbind, lapply(fit$pairs, function(pr) {
+    r <- grab("deseq2", fit_name(paste0(pr[1], "_vs_", pr[2])), "results.csv")
+    if (is.null(r)) {
+      missing_note("deseq2", fit_name(paste0(pr[1], "_vs_", pr[2])), "results.csv")
+      return(NULL)
+    }
+    hit <- match(gid$mid, r$gene_id)
+    data.frame(gene = gid$gene, panel = "SK-N-SH", g1 = pr[1], g2 = pr[2],
+               label = padj_label(!is.na(hit), r$padj[hit]))
   }))
+  list(cell = cell, br = br)
 }
+CELL <- lapply(CELL_FITS, build_cell)
+
+# ── Patient brackets: one row per gene, panel and pair ──────────────────────
 pat_br <- NULL
 if (!is.null(pat) && !is.null(nbde)) {
   pat_br <- do.call(rbind, lapply(names(NB_SETS), function(k) {
@@ -912,7 +932,19 @@ atrx_brackets <- function(br, xlev, facet, ymax, step) {
   br <- br[ok, , drop = FALSE]; x1 <- x1[ok]; x2 <- x2[ok]
   if (!nrow(br)) return(NULL)
   br$x1 <- pmin(x1, x2); br$x2 <- pmax(x1, x2)
-  br$level <- ave(br$x2 - br$x1 + br$x1 / 10, br$panel, FUN = rank)
+  # Levels: narrowest first, each on the lowest level where it does not
+  # touch a bracket already there (sharing an end counts as touching).
+  br$level <- 0
+  for (pn in unique(br$panel)) {
+    idx <- which(br$panel == pn)
+    idx <- idx[order(br$x2[idx] - br$x1[idx], br$x1[idx])]
+    for (k in idx) {
+      lv <- 1
+      while (any(br$panel == pn & br$level == lv &
+                 br$x1 <= br$x2[k] & br$x2 >= br$x1[k])) lv <- lv + 1
+      br$level[k] <- lv
+    }
+  }
   br$y <- ymax + step * br$level
   br$tick <- br$y - step * 0.3
   br[[facet]] <- factor(br$panel, levels = names(xlev))
@@ -954,7 +986,9 @@ atrx_patient_plot <- function(d, br, title = NULL, empty = FALSE) {
   p + atrx_brackets(br, xlev, "box", max(d$value), bracket_step(d$value))
 }
 
-atrx_rows <- function(list_name) {
+# cl: one SK-N-SH fit from CELL (cell = the values, br = its brackets).
+atrx_rows <- function(list_name, cl) {
+  cell <- cl$cell; cell_br <- cl$br
   if (is.null(ai) || (is.null(cell) && is.null(pat))) return(invisible())
   genes <- ai[ai$list == list_name, ]
   absent <- setdiff(genes$gene, c(cell$gene, pat$gene))
@@ -989,25 +1023,54 @@ atrx_rows <- function(list_name) {
 
 ## ATRX_FL interactors
 
-```{r atrx-fl, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
+```{r atrx-fl, fig.width = 13, fig.height = 3.8, fig.retina = 1, results = "asis"}
 # fig.retina = 1: one image per gene, so 2x images would add ~4 MB to the HTML.
-atrx_rows("FL")
+atrx_rows("FL", CELL$with_e6)
 ```
 
 ## ATRX_IFF interactors
 
-```{r atrx-iff, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
-atrx_rows("IFF")
+```{r atrx-iff, fig.width = 13, fig.height = 3.8, fig.retina = 1, results = "asis"}
+atrx_rows("IFF", CELL$with_e6)
 ```
 
 ## Shared interactors
 
 Interactors of both `ATRX_FL` and `ATRX_IFF`.
 
-```{r atrx-shared, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
-atrx_rows("Shared")
+```{r atrx-shared, fig.width = 13, fig.height = 3.8, fig.retina = 1, results = "asis"}
+atrx_rows("Shared", CELL$with_e6)
 ```
 
+
+---
+
+# ATRX interactors, SK-N-SH without E6
+
+The same plots, with the SK-N-SH panel restricted to the three transduced
+lines (`EmptyVector`, `ATRX_FL`, `ATRX_IFF`), from a DESeq2 fit on these 9
+samples only (no `E6`, no `TP53`); brackets: the three pairwise contrasts. The
+patient panels are unchanged.
+
+## ATRX_FL interactors
+
+```{r atrx-fl-noe6, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
+atrx_rows("FL", CELL$without_e6)
+```
+
+## ATRX_IFF interactors
+
+```{r atrx-iff-noe6, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
+atrx_rows("IFF", CELL$without_e6)
+```
+
+## Shared interactors
+
+Interactors of both `ATRX_FL` and `ATRX_IFF`.
+
+```{r atrx-shared-noe6, fig.width = 13, fig.height = 3.4, fig.retina = 1, results = "asis"}
+atrx_rows("Shared", CELL$without_e6)
+```
 
 ---
 

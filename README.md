@@ -872,7 +872,7 @@ genes use the fit on the 12 E6-derived samples (sample set `E6only`, contrasts
 section without E6, on the fit on EmptyVector, ATRX_FL and ATRX_IFF only
 (sample set `transduced`, contrasts `*_transduced`, report param `noe6_set`).
 
-**Patients.** Three sections:
+**Patients.** Four sections:
 
 1. *Patient cohort*: the data (layout-corrected matrix for display,
    uncorrected for testing), how samples are grouped and categorised, one
@@ -882,14 +882,19 @@ section without E6, on the fit on EmptyVector, ATRX_FL and ATRX_IFF only
    boxplots and the differential expression, and an overview PCA. Groups come from the
    `classification` column of `metadata_table_wStage.xlsx`; tissue, patient
    and timepoint from the sample ID.
-2. *ATRX interactors*: one row per interactor gene (ATRX_FL, ATRX_IFF and
-   shared lists). Left: the three transduced SK-N-SH lines from the 9-sample
-   fit (sample set `transduced`), with the DESeq2 adjusted p of the three
+2. *ATRX interactors, SK-N-SH with E6*: one row per interactor gene (ATRX_FL,
+   ATRX_IFF and shared lists). Left: the four E6-derived SK-N-SH lines from the
+   12-sample fit (sample set `E6only`), with the DESeq2 adjusted p of the six
    pairwise contrasts. Right: one panel per sample set with the three tumour
    groups (one point per patient), with the limma adjusted p of the three
-   pairwise comparisons from section 3, and the control in its own panel. The
-   limma and fgsea fits therefore run at the end of section 1.
-3. *Differential expression*: the patient groups ATRXdel, MYCNamp and
+   pairwise comparisons from section 4, and the control in its own panel.
+   Brackets show the adjusted p with stars (* < 0.05, ** < 0.01,
+   *** < 0.001). The limma and fgsea fits therefore run at the end of
+   section 1.
+3. *ATRX interactors, SK-N-SH without E6*: the same, with the SK-N-SH panel
+   restricted to the three transduced lines (9-sample fit, sample set
+   `transduced`, three pairwise contrasts).
+4. *Differential expression*: the patient groups ATRXdel, MYCNamp and
    ATRXwtMYCNwt compared pairwise (limma-trend on the uncorrected normalised
    counts with library layout as a covariate, fgsea on Hallmark, KEGG and
    GO:BP), in five analyses: all tumour samples, primary tumour at diagnosis,
