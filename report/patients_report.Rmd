@@ -932,18 +932,10 @@ atrx_brackets <- function(br, xlev, facet, ymax, step) {
   br <- br[ok, , drop = FALSE]; x1 <- x1[ok]; x2 <- x2[ok]
   if (!nrow(br)) return(NULL)
   br$x1 <- pmin(x1, x2); br$x2 <- pmax(x1, x2)
-  # Levels: narrowest first, each on the lowest level where it does not
-  # touch a bracket already there (sharing an end counts as touching).
   br$level <- 0
   for (pn in unique(br$panel)) {
-    idx <- which(br$panel == pn)
-    idx <- idx[order(br$x2[idx] - br$x1[idx], br$x1[idx])]
-    for (k in idx) {
-      lv <- 1
-      while (any(br$panel == pn & br$level == lv &
-                 br$x1 <= br$x2[k] & br$x2 >= br$x1[k])) lv <- lv + 1
-      br$level[k] <- lv
-    }
+    i <- br$panel == pn
+    br$level[i] <- pack_levels(br$x1[i], br$x2[i])
   }
   br$y <- ymax + step * br$level
   br$tick <- br$y - step * 0.3
@@ -954,20 +946,51 @@ atrx_brackets <- function(br, xlev, facet, ymax, step) {
        seg(x = x1, xend = x1, y = y, yend = tick),
        seg(x = x2, xend = x2, y = y, yend = tick),
        geom_text(data = br, aes(x = (x1 + x2) / 2, y = y + step * 0.06, label = label),
-                 inherit.aes = FALSE, size = 2.2, vjust = 0, colour = "grey20"),
-       expand_limits(y = ymax + step * (max(br$level) + 0.9)))
+                 inherit.aes = FALSE, size = 2.2, vjust = 0, colour = "grey20"))
 }
-bracket_step <- function(v) 0.09 * max(diff(range(v, na.rm = TRUE)), 1)
+
+# Bracket levels: narrowest first, each on the lowest level where it does not
+# touch a bracket already there (sharing an end counts as touching).
+pack_levels <- function(x1, x2) {
+  lv <- integer(length(x1))
+  for (k in order(x2 - x1, x1)) {
+    l <- 1
+    while (any(lv == l & x1 <= x2[k] & x2 >= x1[k])) l <- l + 1
+    lv[k] <- l
+  }
+  lv
+}
+
+# ── Fixed y axes, one per dataset ────────────────────────────────────────────
+# Cell lines and patients are not on comparable scales (different
+# quantification, normalisation, library preparation and sequencing, and
+# tissue vs cell line), so each dataset gets its own axis, from 0 to its
+# highest value over every interactor gene (FL, IFF and shared lists; for the
+# cell lines, both fits), plus room for its tallest bracket stack. The same
+# axis is then used for every gene, so genes can be compared with each other.
+# Each gene's brackets sit just above its own boxes.
+y_axis <- function(v, groups, pairs) {
+  top <- max(c(v, 1), na.rm = TRUE)
+  step <- 0.07 * top
+  n <- max(pack_levels(pmin(match(pairs[, 1], groups), match(pairs[, 2], groups)),
+                       pmax(match(pairs[, 1], groups), match(pairs[, 2], groups))))
+  list(step = step, ylim = c(0, top + step * (n + 0.9)))
+}
+cell_groups <- c("E6", "EmptyVector", "ATRX_FL", "ATRX_IFF")
+Y_CELL <- y_axis(unlist(lapply(CELL, function(cl) cl$cell$value)), cell_groups,
+                 do.call(rbind, CELL_FITS$with_e6$pairs))
+Y_PAT <- y_axis(pat$value, NB_TUMOUR, do.call(rbind, utils::combn(NB_TUMOUR, 2, simplify = FALSE)))
 
 atrx_cell_plot <- function(d, br, title, empty = FALSE) {
   d$panel <- "SK-N-SH"
   p <- atrx_boxes(ggplot(d, aes(condition, value, fill = condition)), empty) +
     facet_grid(. ~ panel, scales = "free_x", space = "free_x") +
     scale_fill_manual(values = PAL) +
-    labs(title = title, x = NULL, y = "log2(norm. counts + 1)")
+    labs(title = title, x = NULL, y = "log2(norm. counts + 1)") +
+    coord_cartesian(ylim = Y_CELL$ylim)
   if (empty) return(p)
   p + atrx_brackets(br, list(`SK-N-SH` = levels(droplevels(d$condition))), "panel",
-                    max(d$value), bracket_step(d$value))
+                    max(d$value), Y_CELL$step)
 }
 
 atrx_patient_plot <- function(d, br, title = NULL, empty = FALSE) {
@@ -978,12 +1001,13 @@ atrx_patient_plot <- function(d, br, title = NULL, empty = FALSE) {
     facet_grid(. ~ box, scales = "free_x", space = "free_x") +
     scale_x_discrete(labels = setNames(lab, names(n))) +
     scale_fill_manual(values = NB_BOX_FILL) +
-    labs(title = title, x = NULL, y = "log2(corrected value + 1)")
+    labs(title = title, x = NULL, y = "log2(corrected value + 1)") +
+    coord_cartesian(ylim = Y_PAT$ylim)
   if (empty) return(p)
   # x levels of each panel are its keys ("<set>|<group>"); brackets name groups.
   xlev <- lapply(setNames(levels(droplevels(d$box)), levels(droplevels(d$box))),
                  function(b) sub("^.*\\|", "", levels(droplevels(d$key[d$box == b]))))
-  p + atrx_brackets(br, xlev, "box", max(d$value), bracket_step(d$value))
+  p + atrx_brackets(br, xlev, "box", max(d$value), Y_PAT$step)
 }
 
 # cl: one SK-N-SH fit from CELL (cell = the values, br = its brackets).
