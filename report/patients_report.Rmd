@@ -1034,12 +1034,16 @@ atrx_rows <- function(list_name, cl) {
     right <- if (!is.null(pat))
       atrx_patient_plot(if (nrow(dp)) dp else pat_blank, pat_br[pat_br$gene == g, , drop = FALSE],
                         title = if (is.null(cell)) title, empty = !nrow(dp))
+    # Drawn through show_plot() so the exported PDF is named after the gene
+    # (<chunk label>-<gene>.pdf) rather than numbered.
+    name <- paste0(knitr::opts_current$get("label"), "-", g)
+    w <- knitr::opts_current$get("fig.width"); h <- knitr::opts_current$get("fig.height")
     if (is.null(left) || is.null(right)) {
-      print(if (is.null(left)) right else left)
+      show_plot(if (is.null(left)) right else left, width = w, height = h, name = name)
       next
     }
-    grid::grid.newpage()
-    grid::grid.draw(cbind(ggplotGrob(left), ggplotGrob(right), size = "max"))
+    show_plot(cbind(ggplotGrob(left), ggplotGrob(right), size = "max"),
+              width = w, height = h, name = name)
   }
 }
 ```
@@ -1288,6 +1292,7 @@ nb_show <- function(key) {
               format(x$n_genes, big.mark = ","),
               if (is.na(x$corr)) "" else sprintf(
                 "; patients blocked, within-patient correlation %.2f", x$corr)))
+  export_as(table = paste0(key, "/samples_per_library_layout"))
   print(kable(as.data.frame.matrix(x$layouts), caption = "Samples per library layout"))
   cat("\n\n")
   if (length(x$skipped))

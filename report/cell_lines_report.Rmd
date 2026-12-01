@@ -505,7 +505,7 @@ for (nm in c("ATRX_FL_reverses_KO_signature_lfc1",
                       fill = grDevices::adjustcolor("white", alpha.f = .88),
                       label.size = .25, colour = "grey15")
   }
-  print(p)
+  show_plot(p, width = 9, height = 6, name = nm)
 }
 ```
 
@@ -614,8 +614,9 @@ for (t4 in trio) {
   cat("\n\n###", t4[4], "\n\n")
   if (is.null(r)) { missing_note("deseq2", E6FIT(t4[1]), "results.csv"); next }
   trio_tally[[t4[1]]] <- de_counts(r)
-  print(volcano(r, t4[1], num = t4[2], den = t4[3]))
-  cat("\n\n")
+  show_plot(volcano(r, t4[1], num = t4[2], den = t4[3]), width = 9, height = 4.5,
+            name = paste0(t4[1], "_volcano"))
+  export_as(table = paste0(t4[1], "_top_genes"))
   print(kable(top_genes(r, n = 8)))
   cat("\n\n")
 }
@@ -806,8 +807,9 @@ for (t4 in trio) {
   cat("\n\n###", t4[4], "\n\n")
   if (is.null(r)) { missing_note("deseq2", TRFIT(t4[1]), "results.csv"); next }
   trio_tally_tr[[t4[1]]] <- de_counts(r)
-  print(volcano(r, t4[1], num = t4[2], den = t4[3]))
-  cat("\n\n")
+  show_plot(volcano(r, t4[1], num = t4[2], den = t4[3]), width = 9, height = 4.5,
+            name = paste0(t4[1], "_volcano"))
+  export_as(table = paste0(t4[1], "_top_genes"))
   print(kable(top_genes(r, n = 8)))
   cat("\n\n")
 }
@@ -909,7 +911,9 @@ for (cn in c("ATRX_IFF_vs_ATRX_FL", "ATRX_FL_vs_EmptyVector",
   g <- grab("gsea", E6FIT(cn), "H_results.csv")
   cat("\n\n##", cn, "\n\n")
   if (is.null(g)) { missing_note("gsea", E6FIT(cn), "H_results.csv"); next }
+  export_as(plot = paste0("Hallmark_", cn), table = paste0("Hallmark_", cn))
   gsea_dot(g, paste("Hallmark:", cn))
+  export_as()  # gsea_dot draws nothing when no pathway is significant
 }
 ```
 
@@ -997,7 +1001,9 @@ for (slug in names(CATEGORY_LABELS)) {
   if (is.null(gk)) {
     missing_note("gsea", E6FIT(cn), "kegg", paste0(slug, "_results.csv"))
   } else {
+    export_as(plot = paste0("KEGG_", slug), table = paste0("KEGG_", slug))
     cat_dot(gk, paste("KEGG:", label))
+    export_as()
   }
   cat("\n\n")
 
@@ -1017,7 +1023,9 @@ for (slug in names(CATEGORY_LABELS)) {
       gg <- gg[seq_len(GO_TOP_N), , drop = FALSE]
     }
     gg$pathway <- gsub("^GOBP_", "", gg$pathway)
+    export_as(plot = paste0("GO_", slug), table = paste0("GO_", slug))
     cat_dot(gg, paste("GO:", label))
+    export_as()
   }
   cat("\n\n")
 }
@@ -1101,6 +1109,7 @@ if (is.null(r_fl) || is.null(r_iff)) {
     cat(sprintf("\n\n**%s in both: %d genes**, sorted by the smaller |log2FC| of the two\n\n",
                 label, nrow(d)))
     cat('<div style="max-height: 320px; overflow-y: auto; margin-bottom: 1em;">\n')
+    export_as(table = paste0("shared_genes_", if (sign > 0) "higher_in_constructs" else "higher_in_EmptyVector"))
     print(kable(transmute(d, gene_id,
                           `log2FC FL` = round(log2FoldChange_FL, 2),
                           `log2FC IFF` = round(log2FoldChange_IFF, 2),
@@ -1172,7 +1181,9 @@ for (dir in c("up", "down")) {
     f <- sprintf("ora_%s_%s.csv", dir, slug)
     o <- grab("shared_genes", SHARED_NAME, f)
     if (is.null(o)) { missing_note("shared_genes", SHARED_NAME, f); next }
+    export_as(plot = paste0("ORA_", dir, "_", slug), table = paste0("ORA_", dir, "_", slug))
     ora_dot(o, paste0(ORA_COLLECTIONS[[slug]], ": ", short))
+    export_as()
     cat("\n\n")
   }
 }
@@ -1210,11 +1221,12 @@ for (slug in names(GSEA_SHARED)) {
                   by = "pathway", suffix = c("_FL", "_IFF"))
   sig_fl  <- !is.na(m$padj_FL)  & m$padj_FL  < params$padj
   sig_iff <- !is.na(m$padj_IFF) & m$padj_IFF < params$padj
-  print(venn_plot(list(
+  show_plot(venn_plot(list(
     "NES > 0: higher in the construct" =
       list(ATRX_FL = m$pathway[sig_fl & m$NES_FL > 0], ATRX_IFF = m$pathway[sig_iff & m$NES_IFF > 0]),
     "NES < 0: higher in EmptyVector" =
-      list(ATRX_FL = m$pathway[sig_fl & m$NES_FL < 0], ATRX_IFF = m$pathway[sig_iff & m$NES_IFF < 0]))))
+      list(ATRX_FL = m$pathway[sig_fl & m$NES_FL < 0], ATRX_IFF = m$pathway[sig_iff & m$NES_IFF < 0]))),
+            width = 9, height = 3.8, name = paste0(slug, "_venn"))
 
   m$class <- case_when(
     sig_fl & sig_iff & sign(m$NES_FL) == sign(m$NES_IFF) ~ "shared (same direction)",
@@ -1249,7 +1261,7 @@ for (slug in names(GSEA_SHARED)) {
          subtitle = sprintf("pathways with padj < %s in at least one; %d shared, %d labelled",
                             params$padj, nrow(shared), nrow(lab)),
          x = "NES  ATRX_FL vs EmptyVector", y = "NES  ATRX_IFF vs EmptyVector")
-  show_plot(p, width = 7.5, height = 6.2)
+  show_plot(p, width = 7.5, height = 6.2, name = paste0(slug, "_NES"))
 
   if (!nrow(shared)) {
     cat("\nNo shared pathway.\n\n")
@@ -1257,6 +1269,7 @@ for (slug in names(GSEA_SHARED)) {
   }
   shared <- shared[order(shared$NES_FL < 0), , drop = FALSE]  # NES > 0 first, order kept
   cat(sprintf("\n\n**Shared pathways: %d**\n\n", nrow(shared)))
+  export_as(table = paste0(slug, "_shared_pathways"))
   scroll_table(data.frame(
     pathway = shared$pathway,
     direction = ifelse(shared$NES_FL > 0, "higher in the construct", "higher in EmptyVector"),
